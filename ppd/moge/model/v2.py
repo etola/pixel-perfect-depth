@@ -18,7 +18,7 @@ from ..utils.geometry_torch import normalized_view_plane_uv, recover_focal_shift
 from .utils import wrap_dinov2_attention_with_sdpa, wrap_module_with_gradient_checkpointing, unwrap_module_with_gradient_checkpointing
 from .modules import DINOv2Encoder, MLP, ConvStack
 
-    
+
 class MoGeModel(nn.Module):
     encoder: DINOv2Encoder
     neck: ConvStack
@@ -27,7 +27,7 @@ class MoGeModel(nn.Module):
     scale_head: MLP
     onnx_compatible_mode: bool
 
-    def __init__(self, 
+    def __init__(self,
         encoder: Dict[str, Any],
         neck: Dict[str, Any],
         points_head: Dict[str, Any] = None,
@@ -44,11 +44,11 @@ class MoGeModel(nn.Module):
 
         self.remap_output = remap_output
         self.num_tokens_range = num_tokens_range
-        
-        self.encoder = DINOv2Encoder(**encoder) 
+
+        self.encoder = DINOv2Encoder(**encoder)
         self.neck = ConvStack(**neck)
         if points_head is not None:
-            self.points_head = ConvStack(**points_head) 
+            self.points_head = ConvStack(**points_head)
         if mask_head is not None:
             self.mask_head = ConvStack(**mask_head)
         if normal_head is not None:
@@ -63,7 +63,7 @@ class MoGeModel(nn.Module):
     @property
     def dtype(self) -> torch.dtype:
         return next(self.parameters()).dtype
-    
+
     @property
     def onnx_compatible_mode(self) -> bool:
         return getattr(self, "_onnx_compatible_mode", False)
@@ -97,15 +97,15 @@ class MoGeModel(nn.Module):
                 **hf_kwargs
             )
         checkpoint = torch.load(checkpoint_path, map_location='cpu', weights_only=True)
-        
+
         model_config = checkpoint['model_config']
         if model_kwargs is not None:
             model_config.update(model_kwargs)
         model = cls(**model_config)
         model.load_state_dict(checkpoint['model'], strict=False)
-        
+
         return model
-    
+
     def init_weights(self):
         self.encoder.init_weights()
 
@@ -134,7 +134,7 @@ class MoGeModel(nn.Module):
         else:
             raise ValueError(f"Invalid remap output type: {self.remap_output}")
         return points
-    
+
     def forward(self, image: torch.Tensor, num_tokens: int) -> Dict[str, torch.Tensor]:
         batch_size, _, img_h, img_w = image.shape
         device, dtype = image.device, image.dtype
@@ -163,10 +163,10 @@ class MoGeModel(nn.Module):
 
         points, normal, mask = (getattr(self, head)(features)[-1] if hasattr(self, head) else None for head in ['points_head', 'normal_head', 'mask_head'])
         metric_scale = self.scale_head(cls_token) if hasattr(self, 'scale_head') else None
-        
+
         # Resize
         points, normal, mask = (F.interpolate(v, (img_h, img_w), mode='bilinear', align_corners=False, antialias=False) if v is not None else None for v in [points, normal, mask])
-        
+
         # Remap output
         if points is not None:
             points = points.permute(0, 2, 3, 1)
@@ -180,7 +180,7 @@ class MoGeModel(nn.Module):
             metric_scale = metric_scale.squeeze(1).exp()
 
         return_dict = {
-            'points': points, 
+            'points': points,
             'normal': normal,
             'mask': mask,
             'metric_scale': metric_scale
@@ -191,8 +191,8 @@ class MoGeModel(nn.Module):
 
     @torch.inference_mode()
     def infer(
-        self, 
-        image: torch.Tensor, 
+        self,
+        image: torch.Tensor,
         num_tokens: int = None,
         resolution_level: int = 9,
         force_projection: bool = True,
@@ -205,13 +205,13 @@ class MoGeModel(nn.Module):
 
         ### Parameters
         - `image`: input image tensor of shape (B, 3, H, W) or (3, H, W)
-        - `num_tokens`: the number of base ViT tokens to use for inference, `'least'` or `'most'` or an integer. Suggested range: 1200 ~ 2500. 
-            More tokens will result in significantly higher accuracy and finer details, but slower inference time. Default: `'most'`. 
+        - `num_tokens`: the number of base ViT tokens to use for inference, `'least'` or `'most'` or an integer. Suggested range: 1200 ~ 2500.
+            More tokens will result in significantly higher accuracy and finer details, but slower inference time. Default: `'most'`.
         - `force_projection`: if True, the output point map will be computed using the actual depth map. Default: True
         - `apply_mask`: if True, the output point map will be masked using the predicted mask. Default: True
         - `fov_x`: the horizontal camera FoV in degrees. If None, it will be inferred from the predicted point map. Default: None
         - `use_fp16`: if True, use mixed precision to speed up inference. Default: True
-            
+
         ### Returns
 
         A dictionary containing the following keys:
@@ -229,7 +229,7 @@ class MoGeModel(nn.Module):
         original_height, original_width = image.shape[-2:]
         area = original_height * original_width
         aspect_ratio = original_width / original_height
-        
+
         # Determine the number of base tokens to use
         if num_tokens is None:
             min_tokens, max_tokens = self.num_tokens_range
@@ -247,7 +247,7 @@ class MoGeModel(nn.Module):
                 mask_binary = mask > 0.5
             else:
                 mask_binary = None
-                
+
             if points is not None:
                 # Convert affine point map to camera-space. Recover depth and intrinsics from point map.
                 # NOTE: Focal here is the focal length relative to half the image diagonal
@@ -260,7 +260,7 @@ class MoGeModel(nn.Module):
                     if focal.ndim == 0:
                         focal = focal[None].expand(points.shape[0])
                     _, shift = recover_focal_shift(points, mask_binary, focal=focal)
-                fx, fy = focal / 2 * (1 + aspect_ratio ** 2) ** 0.5 / aspect_ratio, focal / 2 * (1 + aspect_ratio ** 2) ** 0.5 
+                fx, fy = focal / 2 * (1 + aspect_ratio ** 2) ** 0.5 / aspect_ratio, focal / 2 * (1 + aspect_ratio ** 2) ** 0.5
                 intrinsics = utils3d.torch.intrinsics_from_focal_center(fx, fy, 0.5, 0.5)
                 points[..., 2] += shift[..., None, None]
                 if mask_binary is not None:
@@ -287,7 +287,7 @@ class MoGeModel(nn.Module):
                 normal = torch.where(mask_binary[..., None], normal, torch.zeros_like(normal)) if normal is not None else None
 
         return depth.squeeze().cpu().numpy(), mask_binary.squeeze().cpu().numpy(), intrinsics.squeeze().cpu().numpy()
-                    
+
         # return_dict = {
         #     'points': points,
         #     'intrinsics': intrinsics,

@@ -19,14 +19,14 @@ if __name__ == '__main__':
     set_seed(666) # set random seed
     parser = argparse.ArgumentParser(description='Pixel-Perfect Depth')
     parser.add_argument('--img_path', type=str, default='assets/examples')
-    parser.add_argument('--input_size', type=int, default=[1024, 768])
+    # parser.add_argument('--input_size', type=int, default=[1024, 768])
     parser.add_argument('--outdir', type=str, default='depth_vis')
     parser.add_argument('--semantics_pth', type=str, default='checkpoints/depth_anything_v2_vitl.pth')
     parser.add_argument('--sampling_steps', type=int, default=20)
     parser.add_argument('--apply_filter', action='store_false', default=True)
     parser.add_argument('--pred_only', action='store_true', help='only display/save the predicted depth (no input image)')
     parser.add_argument('--save_npy', action='store_true', help='save raw depth prediction as .npy file (float32, unnormalized)')
-    parser.add_argument('--save_pcd', action='store_true', help='save point cloud as .ply file')
+    parser.add_argument('--save_pcd', action='store_true', help='save point cloud as .ply file', default=True)
 
     args = parser.parse_args()
 
@@ -74,6 +74,8 @@ if __name__ == '__main__':
         intrinsic[0, 2] *= resize_W
         intrinsic[1, 2] *= resize_H
 
+        print(f'intrinsic: {intrinsic}')
+
         # metric depth -> point cloud
         pcd = depth2pcd(metric_depth, intrinsic, color=cv2.cvtColor(resize_image, cv2.COLOR_BGR2RGB), input_mask=mask, ret_pcd=True)
         if args.apply_filter:
@@ -93,14 +95,14 @@ if __name__ == '__main__':
             cv2.imwrite(os.path.join(args.outdir, os.path.splitext(os.path.basename(filename))[0] + '.png'), combined_result)
 
         if args.save_npy:
-            depth_npy_dir = 'depth_npy'
+            depth_npy_dir = os.path.join(args.outdir, 'depth_npy')
             os.makedirs(depth_npy_dir, exist_ok=True)
             npy_path = os.path.join(depth_npy_dir, os.path.splitext(os.path.basename(filename))[0] + '.npy')
             np.save(npy_path, depth)
         
 
         if args.save_pcd:
-            depth_pcd_dir = 'depth_pcd'
+            depth_pcd_dir = os.path.join(args.outdir, 'depth_pcd')
             os.makedirs(depth_pcd_dir, exist_ok=True)
             pcd_path = os.path.join(depth_pcd_dir, os.path.splitext(os.path.basename(filename))[0] + '.ply')
             pcd.points = o3d.utility.Vector3dVector(
